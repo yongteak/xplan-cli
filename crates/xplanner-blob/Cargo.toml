@@ -1,0 +1,28 @@
+[package]
+name = "xplanner-blob"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+fast_image_resize = { workspace = true }
+hex = { workspace = true }
+hmac = { workspace = true }
+image = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+uuid = { workspace = true }
+xplanner-domain = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util"] }
+
+[lints]
+workspace = true

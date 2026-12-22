@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Clippy, Test, and Contract Smoke
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace test suite
+        run: cargo test --workspace
+
+      - name: Verify CLI version and self-discovery contract
+        run: |
+          cargo build --locked --bin xplan
+          VERSION_OUT="$(./target/debug/xplan --version)"
+          echo "CLI version output: ${VERSION_OUT}"
+          echo "${VERSION_OUT}" | grep -q "0.3.1"
+
+          COMMANDS_JSON="$(./target/debug/xplan commands -q)"
+          printf '%s' "${COMMANDS_JSON}" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert isinstance(data, dict) and data.get("version") == "0.3.1", f"unexpected version: {data.get(\"version\")}"
+          assert len(data.get("commands", [])) == 14, f"expected 14 canonical command groups, got {len(data.get(\"commands\", []))}"
+          '
+
+          FULL_JSON="$(./target/debug/xplan commands --full -q)"
+          printf '%s' "${FULL_JSON}" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert isinstance(data, dict) and data.get("cli") == "xplan", f"unexpected cli: {data.get(\"cli\")}"
+          assert len(data.get("commands", [])) >= 20, "expected >= 20 full command entries"
+          '
+
+      - name: Verify embedsFrontendDist is false via live API smoke
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          trap 'kill "${SERVER_PID:-}" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT
+          ./target/debug/xplan server init --dir "$TMP_DIR"
+          ./target/debug/xplan --config "$TMP_DIR/xplanflow.toml" serve --port 18787 >"$TMP_DIR/server.log" 2>&1 &
+          SERVER_PID=$!
+
+          for _ in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:18787/api/v2/system/info" >"$TMP_DIR/info.json" 2>/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          cat "$TMP_DIR/info.json"
+          python3 -c '
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              info = json.load(fh)
+          assert info.get("embedsFrontendDist") is False, f"embedsFrontendDist must be false: {info}"
+          assert info.get("version") == "0.3.1", f"expected version 0.3.1: {info}"
+          ' "$TMP_DIR/info.json"
+
+      - name: Verify POSIX installer syntax and dry-run
+        run: |
+          sh -n install.sh
+          XPLAN_VERSION=v0.3.1 sh install.sh --dry-run

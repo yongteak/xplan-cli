@@ -1,0 +1,25 @@
+services:
+  xplanflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xplanflow-api
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      XPLAN_SERVER__HOST: "0.0.0.0"
+      XPLAN_SERVER__PORT: "8787"
+      # Optional fixed JWT signing secret (when omitted, init creates /data/data/secrets/jwt.key)
+      # XPLAN_JWT_SECRET: "replace-with-random-secret"
+    volumes:
+      - xplanflow_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/v2/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  xplanflow_data:

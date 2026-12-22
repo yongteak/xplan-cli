@@ -1,0 +1,39 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking-change
+        - breaking
+    - title: New Features
+      labels:
+        - enhancement
+        - feature
+    - title: CLI and AI Agent Experience
+      labels:
+        - cli
+        - agent
+        - skill
+    - title: Self-Hosted Server and Storage
+      labels:
+        - server
+        - storage
+        - migration
+    - title: Security and Hygiene
+      labels:
+        - security
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Documentation
+      labels:
+        - documentation
+        - docs
+    - title: Maintenance
+      labels:
+        - "*"

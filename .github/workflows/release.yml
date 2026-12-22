@@ -1,0 +1,331 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build or sync to Homebrew tap (e.g. v0.3.0)"
+        required: false
+        default: ""
+      update_homebrew:
+        description: "Run update-homebrew-tap job for the specified tag"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.update_homebrew)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            zig_target: x86_64-unknown-linux-gnu.2.31
+            os: ubuntu-22.04
+            use_zigbuild: true
+            can_run_host: true
+          - target: aarch64-unknown-linux-gnu
+            zig_target: aarch64-unknown-linux-gnu.2.31
+            os: ubuntu-22.04
+            use_zigbuild: true
+            can_run_host: false
+          - target: aarch64-apple-darwin
+            zig_target: ""
+            os: macos-15
+            use_zigbuild: false
+            can_run_host: true
+          - target: x86_64-apple-darwin
+            zig_target: ""
+            os: macos-15
+            use_zigbuild: false
+            can_run_host: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VERSION="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Setup Zig (Linux glibc 2.31 cross-build)
+        if: matrix.use_zigbuild
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        if: matrix.use_zigbuild
+        uses: taiki-e/install-action@cargo-zigbuild
+
+      - name: Build release binary (Linux cargo-zigbuild)
+        if: matrix.use_zigbuild
+        run: cargo zigbuild --release --locked --bin xplan --target ${{ matrix.zig_target }}
+
+      - name: Build release binary (macOS cargo)
+        if: ${{ !matrix.use_zigbuild }}
+        run: cargo build --release --locked --bin xplan --target ${{ matrix.target }}
+
+      - name: Host smoke test
+        if: matrix.can_run_host
+        shell: bash
+        run: |
+          BIN="./target/${{ matrix.target }}/release/xplan"
+          "${BIN}" --version
+          "${BIN}" commands -q | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert isinstance(data, dict) and len(data.get("commands", [])) == 14
+          '
+          "${BIN}" commands --full -q | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert isinstance(data, dict) and data.get("cli") == "xplan" and len(data.get("commands", [])) >= 20
+          '
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          ARCHIVE="xplan-${TAG}-${{ matrix.target }}.tar.gz"
+          STAGE="dist/${ARCHIVE%.tar.gz}"
+          mkdir -p "${STAGE}/skills/xplan-cli"
+
+          cp "target/${{ matrix.target }}/release/xplan" "${STAGE}/xplan"
+          chmod 0755 "${STAGE}/xplan"
+          cp LICENSE-APACHE NOTICE README.md llms.txt "${STAGE}/"
+          cp skills/xplan-cli/SKILL.md "${STAGE}/skills/xplan-cli/SKILL.md"
+
+          tar -C "${STAGE}" -czf "dist/${ARCHIVE}" \
+            xplan \
+            LICENSE-APACHE \
+            NOTICE \
+            README.md \
+            llms.txt \
+            skills/xplan-cli/SKILL.md
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/xplan-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Create Draft Release and SHA256SUMS
+    needs: build
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.update_homebrew)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VERSION="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download all target archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum xplan-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create Draft GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "XPlanFlow CLI ${{ steps.meta.outputs.tag }}"
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/xplan-*.tar.gz
+            dist/SHA256SUMS
+
+      - name: Upload combined artifacts (workflow_dispatch dry build)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ steps.meta.outputs.tag }}
+          path: |
+            dist/xplan-*.tar.gz
+            dist/SHA256SUMS
+
+  update-homebrew-tap:
+    name: Update yongteak/homebrew-tap Formula and Aliases
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.update_homebrew)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          if [ -z "${TAG}" ]; then
+            echo "Error: release tag is required for update-homebrew-tap" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Download SHA256SUMS from GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/SHA256SUMS" -o SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Checkout yongteak/homebrew-tap
+        uses: actions/checkout@v4
+        with:
+          repository: yongteak/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Generate Formula/xplan.rb and Aliases
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}"
+
+          lookup_sha() {
+            local file="xplan-${TAG}-$1.tar.gz"
+            local sha
+            sha="$(awk -v name="$file" '$2 == name || $2 == ("*" name) { print $1; exit }' SHA256SUMS)"
+            if [ -z "$sha" ]; then
+              echo "Error: missing SHA256 entry for ${file}" >&2
+              exit 1
+            fi
+            printf '%s' "$sha"
+          }
+
+          SHA_DARWIN_ARM64="$(lookup_sha aarch64-apple-darwin)"
+          SHA_DARWIN_X64="$(lookup_sha x86_64-apple-darwin)"
+          SHA_LINUX_ARM64="$(lookup_sha aarch64-unknown-linux-gnu)"
+          SHA_LINUX_X64="$(lookup_sha x86_64-unknown-linux-gnu)"
+
+          mkdir -p homebrew-tap/Formula homebrew-tap/Aliases
+
+          cat > homebrew-tap/Formula/xplan.rb <<EOF
+          class Xplan < Formula
+            desc "Official XPlanFlow Client CLI and self-hosted server binary"
+            homepage "https://xplanflow.com"
+            version "${VERSION}"
+            license "Apache-2.0"
+
+            on_macos do
+              on_arm do
+                url "${REPO_URL}/releases/download/${TAG}/xplan-${TAG}-aarch64-apple-darwin.tar.gz"
+                sha256 "${SHA_DARWIN_ARM64}"
+              end
+              on_intel do
+                url "${REPO_URL}/releases/download/${TAG}/xplan-${TAG}-x86_64-apple-darwin.tar.gz"
+                sha256 "${SHA_DARWIN_X64}"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "${REPO_URL}/releases/download/${TAG}/xplan-${TAG}-aarch64-unknown-linux-gnu.tar.gz"
+                sha256 "${SHA_LINUX_ARM64}"
+              end
+              on_intel do
+                url "${REPO_URL}/releases/download/${TAG}/xplan-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
+                sha256 "${SHA_LINUX_X64}"
+              end
+            end
+
+            def install
+              bin.install "xplan"
+              bin.install_symlink "xplan" => "xplanflow"
+              pkgshare.install "skills/xplan-cli/SKILL.md"
+              pkgshare.install "llms.txt"
+            end
+
+            test do
+              assert_match "xplan #{version}", shell_output("#{bin}/xplan --version")
+              assert_match "xplan #{version}", shell_output("#{bin}/xplanflow --version")
+            end
+          end
+          EOF
+
+          ln -sfn "../Formula/xplan.rb" homebrew-tap/Aliases/xplan-cli
+          ln -sfn "../Formula/xplan.rb" homebrew-tap/Aliases/xplanflow
+
+      - name: Commit and push Homebrew tap update
+        working-directory: homebrew-tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/xplan.rb Aliases/xplan-cli Aliases/xplanflow
+          if git diff --cached --quiet; then
+            echo "Homebrew tap formula is already up to date."
+            exit 0
+          fi
+          git commit -m "chore(formula): update xplan to ${{ steps.meta.outputs.tag }}"
+          git push

@@ -1,0 +1,73 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/xplanner-domain",
+    "crates/xplanner-blob",
+    "crates/xplanner-storage",
+    "crates/xplanner-service",
+    "crates/xplanner-api",
+    "crates/xplanner-cli",
+]
+
+[workspace.package]
+version = "0.3.1"
+edition = "2021"
+rust-version = "1.89"
+authors = ["Yong Teak Kwon"]
+license = "Apache-2.0"
+repository = "https://github.com/yongteak/xplan-cli"
+homepage = "https://xplanflow.com"
+
+[workspace.dependencies]
+xplanner-domain = { path = "crates/xplanner-domain" }
+xplanner-blob = { path = "crates/xplanner-blob" }
+xplanner-storage = { path = "crates/xplanner-storage" }
+xplanner-service = { path = "crates/xplanner-service" }
+xplanner-api = { path = "crates/xplanner-api" }
+
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "multipart", "query"] }
+argon2 = "0.5"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+dirs = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+fast_image_resize = { version = "6", default-features = false, features = ["std"] }
+hex = "0.4"
+hmac = "0.12"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+parking_lot = "0.12"
+rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio-tungstenite = "0.29"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic_in_result_fn = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"

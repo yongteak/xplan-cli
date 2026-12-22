@@ -1,0 +1,119 @@
+# =============================================================================
+# XPlanFlow CLI and Server Configuration Template (xplanflow.toml)
+#
+# Usage:
+#   xplan server init                            # Generate default config in cwd
+#   xplan server serve --config ./xplanflow.toml
+#   xplan server start --config ./xplanflow.toml
+# =============================================================================
+
+[server]
+# Bind host address (local-only: "127.0.0.1", behind reverse proxy: "0.0.0.0")
+host = "127.0.0.1"
+# HTTP API server port
+port = 8787
+# External public base URL (used for invite and share link generation)
+public_base_url = "http://127.0.0.1:8787"
+# Allowed CORS origins (web frontend origins)
+allowed_origins = ["http://localhost:3000"]
+# Maximum HTTP request body size (MB)
+max_request_body_mb = 50
+# Maximum graceful shutdown wait time after SIGTERM (seconds)
+shutdown_timeout_secs = 10
+# Reverse proxies in front of this server that append the client address to X-Forwarded-For.
+# 0 (default): ignore X-Forwarded-For/X-Real-IP and use the TCP peer address as the client IP.
+# N > 0: use the Nth X-Forwarded-For entry counted from the right (1 = the address the nearest
+# proxy saw). Set this only when every request reaches the server through those proxies,
+# otherwise clients can spoof their IP and bypass login and share rate limits.
+trusted_proxy_hops = 0
+
+[runtime]
+# Data root directory (resolved relative to this config file)
+data_dir = "./data"
+# Background daemon PID and OS advisory lock file path
+pid_file = "./data/run/xplanflow.pid"
+# Server log directory
+log_dir = "./data/logs"
+# Log level: "trace" | "debug" | "info" | "warn" | "error"
+log_level = "info"
+# Log output format: "pretty" | "json"
+log_format = "pretty"
+# Log retention period in days
+log_retention_days = 14
+
+[database]
+# Database driver: "sqlite" (default) | "postgres"
+driver = "sqlite"
+
+[database.sqlite]
+# SQLite file path (e.g. "./data/xplanflow.db" or "/var/lib/xplanflow/xplanflow.db")
+path = "./data/xplanflow.db"
+# Enable WAL (Write-Ahead Logging) mode
+wal_mode = true
+# Lock contention busy timeout (milliseconds)
+busy_timeout_ms = 5000
+# Online backup (VACUUM INTO) output directory
+backup_dir = "./data/backups"
+
+# [database.postgres]
+# # Optional PostgreSQL settings (reference connection URL via environment variable)
+# url_env = "XPLAN_DATABASE_URL"
+# max_connections = 20
+
+[storage]
+# File upload backend: "local" | "s3" (files are never stored as DB BLOBs)
+provider = "local"
+# Maximum upload size per file (MB)
+max_file_size_mb = 50
+# Grace period after soft delete before gc-blobs purges storage objects (hours)
+orphan_grace_hours = 24
+# Blocked executable file extensions
+blocked_extensions = ["exe", "bat", "cmd", "sh", "ps1", "msi", "dll"]
+
+[storage.local]
+# Root directory for UUID-keyed attachment files when provider = "local"
+# Layout: "./data/uploads/<plan_id>/<yyyy>/<mm>/<uuid_v7>"
+root_dir = "./data/uploads"
+# Local pure-Rust thumbnail disk cache directory (used when [storage.media] is disabled)
+# Layout: "./data/thumbs/<sha256>_<w>_<fit>.<jpg|png>"
+thumb_cache_dir = "./data/thumbs"
+
+[storage.s3]
+# S3-compatible object storage settings (AWS S3 / MinIO / Cloudflare R2)
+bucket = "xplanflow-uploads"
+region = "ap-northeast-2"
+# Leave empty for AWS S3; set custom endpoint for MinIO or R2 (e.g. "http://127.0.0.1:9000")
+endpoint = ""
+# Common object key prefix inside the bucket
+prefix = "attachments"
+# Enable path-style URLs when required (e.g. MinIO)
+force_path_style = false
+# Reference S3 credentials by environment variable name instead of plaintext
+access_key_env = "XPLAN_S3_ACCESS_KEY"
+secret_key_env = "XPLAN_S3_SECRET_KEY"
+# Presigned download URL TTL (seconds)
+presigned_download_ttl_secs = 300
+
+[storage.media]
+# Optional Cloudflare Worker + Image Transformations proxy base URL (e.g. "https://files.xplanflow.com")
+public_base_url = ""
+# Environment variable name holding the shared HMAC-SHA256 signing secret
+signing_secret_env = "XPLAN_MEDIA_SIGNING_SECRET"
+# Signed media URL lifetime in seconds (30..=900)
+url_ttl_secs = 300
+
+[auth]
+# JWT signing secret file path (auto-generated on init) or environment variable name
+jwt_secret_file = "./data/secrets/jwt.key"
+jwt_secret_env = "XPLAN_JWT_SECRET"
+access_token_ttl_mins = 60
+refresh_token_ttl_days = 30
+allow_self_signup = false
+
+[sync]
+# Maximum commands per MutationBatch request
+max_batch_commands = 200
+# Automatic time-travel snapshot compaction interval (operation count)
+snapshot_every_n_ops = 200
+# Same-field conflict policy: "hybrid_lww" | "strict_reject"
+conflict_policy = "hybrid_lww"

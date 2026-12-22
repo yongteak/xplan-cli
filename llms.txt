@@ -1,0 +1,57 @@
+# XPlanFlow CLI
+
+> Official CLI (`xplan`, alias `xplanflow`) and self-hosted server binary for XPlanFlow (`https://xplanflow.com`, `v0.3.1`, Apache-2.0). Native Rust binary for humans and AI agents with deterministic JSON machine mode, offline discovery, and zero embedded frontend bundle.
+
+## Install
+
+- Homebrew: `brew install yongteak/tap/xplan` (aliases: `yongteak/tap/xplan-cli`, `yongteak/tap/xplanflow`)
+- Shell (verifies `SHA256SUMS`): `curl -fsSL https://raw.githubusercontent.com/yongteak/xplan-cli/main/install.sh | sh`
+- Cargo (Rust 1.89+): `cargo install --git https://github.com/yongteak/xplan-cli --locked xplanner-cli`
+
+## Authenticate
+
+- Interactive (6-digit browser approval, fail-closed OS Keychain):
+  `xplan auth login --host https://app.xplanflow.com`
+  `xplan auth whoami -q`
+- Headless CI / container (environment variables, never persisted):
+  `export XPLAN_API_URL="https://app.xplanflow.com"`
+  `export XPLAN_PAT="xp_pat_placeholder_token"`
+
+## Low-Token AI Agent Workflow
+
+1. Search canonical commands offline (< 1.5 KB JSON):
+   `xplan search "create task" -q`
+   `xplan search "weekly" --limit 5 -q`
+2. Inspect one command's flags and safety policy offline (< 3 KB JSON):
+   `xplan schema wbs import -q`
+   `xplan schema org finance summary -q`
+3. Execute in Machine Mode (`-q` / `--json`), or call any v2 route via the HTTP escape hatch:
+   `xplan api GET /api/v2/workspaces -q`
+   `xplan api POST /plans/<PLAN_ID>/execution-tasks --data '{"title":"Ship"}' -q`
+4. Optional index: `xplan commands -q` (compact, < 15 KB) or `xplan commands --full -q` (full AST).
+
+## 14 Top-Level Command Groups
+
+- `auth`: `login`, `logout`, `whoami`, `ls`, `switch`, `rm`, `status`, `sessions`, `pats`, `reauth`
+- `workspace`: workspace CRUD/context + `my-tasks`, `home`, `portfolio`, `docs`, `files`, `activity`, `profile`
+- `plan`: plan CRUD/context/`brief`/`core`/`changes`/`clone`/`import` + `weekly`, `snapshot`, `history`, `undo`
+- `wbs`: WBS tree CRUD, `dep`, `release-constraints`, `guide`, `import-path`, `import`
+- `task`: execution tasks + `gate`, `checklist`, `assignee`, `label`, `comment`, `link`
+- `record`: RAID records (`issue`, `risk`, `decision`, `policy`, `change`, `assumption`) + `intake`
+- `doc`: plan documents (`meeting`, `memo`, `material`) + `file` attachments
+- `org`: `team`, `resource`, `stakeholder`, `raci`, `assignment`, `member`, `invite`, `share`, `audit`, `finance` (S4)
+- `search`, `schema`, `api`, `guide`, `doctor`, `server`
+
+## Safety Contracts
+
+- Always pass `-q`. Exit `0` prints one JSON object to `stdout`; exit `1` prints `{"error":{"code":...}}` to `stderr`.
+- Bulk writes (`wbs import`, `plan import`, `record intake accept`, `org raci put`) default to `--dry-run`; pass `--execute` to commit.
+- Destructive writes (`rm`, `purge`, `trash`, `revoke`, `undo`, `api DELETE`) require `--yes` in non-TTY shells.
+
+## Links
+
+- [Website](https://xplanflow.com)
+- [Web App](https://app.xplanflow.com)
+- [Agent Skill](skills/xplan-cli/SKILL.md)
+- [README](README.md)
+- [Security](SECURITY.md)
